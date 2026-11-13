@@ -1,0 +1,2 @@
+ALTER TABLE "User" ADD COLUMN "canMessage" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "Notification" ADD COLUMN "lockedUntil" TIMESTAMPTZ(3), ADD COLUMN "lockedBy" TEXT;

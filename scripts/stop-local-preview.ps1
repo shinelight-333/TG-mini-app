@@ -10,7 +10,7 @@ if (-not (Test-Path -LiteralPath $statePath)) {
 }
 
 $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json
-$roles = if ($KeepApi) { @('tunnel') } else { @('tunnel', 'bot', 'api') }
+$roles = if ($KeepApi) { @('tunnel') } else { @('tunnel', 'worker', 'bot', 'api') }
 
 foreach ($role in $roles) {
     $entry = $state.$role

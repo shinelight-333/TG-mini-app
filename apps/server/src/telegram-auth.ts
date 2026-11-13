@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual, createHash, randomBytes } from 'node:crypto';
 
-export interface TelegramIdentity { id: number; firstName: string; username: string | null }
+export interface TelegramIdentity { id: number; firstName: string; username: string | null; canMessage?: boolean }
 
 export function verifyTelegramInitData(initData: string, botToken: string, nowSeconds = Math.floor(Date.now() / 1000)): TelegramIdentity | null {
   if (!botToken || initData.length > 16_384 || !initData) return null;
@@ -26,7 +26,8 @@ export function verifyTelegramInitData(initData: string, botToken: string, nowSe
     if (!Number.isSafeInteger(row.id) || Number(row.id) <= 0 || typeof row.first_name !== 'string'
       || !row.first_name.trim() || row.first_name.length > 256
       || (row.username !== undefined && (typeof row.username !== 'string' || row.username.length > 64))) return null;
-    return { id: Number(row.id), firstName: row.first_name, username: typeof row.username === 'string' ? row.username : null };
+    return { id: Number(row.id), firstName: row.first_name, username: typeof row.username === 'string' ? row.username : null,
+      ...(typeof row.allows_write_to_pm === 'boolean' ? { canMessage: row.allows_write_to_pm } : {}) };
   } catch { return null; }
 }
 

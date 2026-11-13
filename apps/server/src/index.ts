@@ -3,9 +3,11 @@ import { env } from './env.ts';
 import { createDatabase } from './database.ts';
 import { readCatalog } from './catalog.ts';
 import { createAuthStore } from './auth-store.ts';
+import { createOrderService } from './orders.ts';
 
 const database = createDatabase();
 const app = await createApp({ catalog: () => readCatalog(database), auth: createAuthStore(database, env.adminIds),
+  orders: createOrderService(database, env.adminIds),
   botToken: env.botToken ?? '', serveWeb: process.argv.includes('--serve-web'), close: () => database.$disconnect() });
 
 async function shutdown() {

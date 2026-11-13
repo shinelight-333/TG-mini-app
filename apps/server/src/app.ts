@@ -6,6 +6,9 @@ import { isCartItems, quoteCart, shop } from '@coffee-grounds/shared';
 import type { Catalog } from '@coffee-grounds/shared';
 import type { AuthStore } from './auth-store.ts';
 import { bearerToken, verifyTelegramInitData } from './telegram-auth.ts';
+import { DomainError } from './domain-error.ts';
+import type { OrderService } from './orders.ts';
+import { registerOrderRoutes } from './order-routes.ts';
 
 export interface AppServices {
   catalog(): Promise<Catalog>;
@@ -14,6 +17,7 @@ export interface AppServices {
   close?(): Promise<void>;
   serveWeb?: boolean;
   logger?: boolean;
+  orders?: OrderService;
 }
 
 export async function createApp(services: AppServices) {
@@ -31,6 +35,7 @@ export async function createApp(services: AppServices) {
     reply.header('Cache-Control', 'no-store');
   });
   app.setErrorHandler((error, request, reply) => {
+    if (error instanceof DomainError) return reply.code(error.statusCode).send({ message: error.message, code: error.code, details: error.details });
     const status = error && typeof error === 'object' && 'statusCode' in error && typeof error.statusCode === 'number' ? error.statusCode : 500;
     if (status >= 500) request.log.error('API operation failed. No request data logged.');
     const message = status === 429 ? 'Слишком много запросов. Подождите минуту.'
@@ -38,7 +43,7 @@ export async function createApp(services: AppServices) {
     reply.code(status >= 400 && status <= 599 ? status : 500).send({ message });
   });
   if (services.close) app.addHook('onClose', async () => { await services.close?.(); });
-  app.get('/api/health', async () => ({ status: 'ok', scope: 'process', stage: 2 }));
+  app.get('/api/health', async () => ({ status: 'ok', scope: 'process', stage: 3 }));
   app.get('/api/shop', async () => shop);
   app.get('/api/catalog', { config: { rateLimit: { max: 120 } } }, services.catalog);
   app.post<{ Body: unknown }>('/api/cart/quote', { config: { rateLimit: { max: 120 } } }, async (request, reply) => {
@@ -64,6 +69,7 @@ export async function createApp(services: AppServices) {
     const user = token ? await services.auth.find(token) : null;
     return user ?? reply.code(401).send({ message: 'Откройте приложение из Telegram заново.' });
   });
+  if (services.orders) registerOrderRoutes(app, services.auth, services.orders);
   if (services.serveWeb) app.register(fastifyStatic, {
     root: fileURLToPath(new URL('../../web/dist', import.meta.url)), dotfiles: 'deny', index: 'index.html',
   });

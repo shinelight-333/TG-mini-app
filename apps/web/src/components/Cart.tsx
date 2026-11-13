@@ -5,10 +5,12 @@ import { requestJson } from '../api.ts';
 import { Modal } from './Modal.tsx';
 import styles from '../styles/App.module.css';
 
-export function Cart({ items, catalog, storageWarning, onClose, onUpdate, onAcceptPrices }: {
+export function Cart({ items, catalog, storageWarning, canCheckout, onCheckout, onClose, onUpdate, onAcceptPrices }: {
   items: CartItem[]; catalog: Catalog; onClose(): void; onUpdate(key: string, quantity: number): void;
   onAcceptPrices(prices: ReadonlyMap<string, number>): void;
   storageWarning: string;
+  canCheckout: boolean;
+  onCheckout(): void;
 }) {
   const [result, setResult] = useState<{ fingerprint: string; quote?: CartQuote; error?: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -48,6 +50,8 @@ export function Cart({ items, catalog, storageWarning, onClose, onUpdate, onAcce
         onAcceptPrices(new Map(current.quote!.lines.flatMap((line) => line.unitPriceKopecks === null ? [] : [[line.key, line.unitPriceKopecks] as const])));
       }}>Принять актуальные цены</button>}
       <button type="button" className={styles.secondaryButton} disabled={pending} onClick={() => { setResult(null); setAttempt(attempt + 1); }}>Обновить цены и наличие</button>
-      <p className={styles.modalDemo}>{storageWarning || 'Корзина сохранена на этом устройстве.'} Оформление демонстрационного заказа появится на следующем этапе.</p></>}
+      {canCheckout ? <button type="button" className={styles.primaryButton} disabled={!current?.quote?.valid || current.quote.hasPriceChanges || pending} onClick={onCheckout}>Перейти к оформлению</button>
+        : <p className={styles.notice}>Для оформления демо-заказа откройте приложение через Telegram-бота.</p>}
+      <p className={styles.modalDemo}>{storageWarning || 'Корзина сохранена на этом устройстве.'} Самовывоз, оплата при получении. Реальные деньги не списываются.</p></>}
   </div></Modal>;
 }

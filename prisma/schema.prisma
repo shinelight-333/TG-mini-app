@@ -27,6 +27,7 @@ model User {
   telegramId BigInt   @unique
   firstName  String
   username   String?
+  canMessage Boolean  @default(false)
   createdAt  DateTime @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime @updatedAt @db.Timestamptz(3)
   orders     Order[]
@@ -200,6 +201,8 @@ model Notification {
   telegramMessageId Int?
   createdAt        DateTime @default(now()) @db.Timestamptz(3)
   sentAt           DateTime? @db.Timestamptz(3)
+  lockedUntil      DateTime? @db.Timestamptz(3)
+  lockedBy         String?
 
   @@index([status, nextAttemptAt])
 }

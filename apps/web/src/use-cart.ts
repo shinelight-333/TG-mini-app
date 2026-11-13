@@ -3,19 +3,24 @@ import { cartKey, MAX_CART_LINES, MAX_QUANTITY } from '@coffee-grounds/shared';
 import type { CartItem } from '@coffee-grounds/shared';
 import { decodeCart, storageKey } from './cart-storage.ts';
 
-interface CartState { scope: string | null; items: CartItem[]; warning: string }
+interface CartState { scope: string | null; items: CartItem[]; warning: string; completedOrders: string[] }
 export function useCart(scope: string | null) {
-  const [state, setState] = useState<CartState>({ scope: null, items: [], warning: '' });
+  const [state, setState] = useState<CartState>({ scope: null, items: [], warning: '', completedOrders: [] });
   useEffect(() => {
-    if (!scope) { setState({ scope: null, items: [], warning: '' }); return; }
-    try { setState({ scope, items: decodeCart(localStorage.getItem(storageKey(scope))), warning: '' }); }
-    catch { setState({ scope, items: [], warning: 'Не удалось восстановить корзину. Можно собрать её заново.' }); }
+    if (!scope) { setState({ scope: null, items: [], warning: '', completedOrders: [] }); return; }
+    try {
+      const raw = localStorage.getItem(storageKey(scope));
+      const items = decodeCart(raw);
+      const saved = raw ? JSON.parse(raw) as { completedOrders?: unknown } : {};
+      const completedOrders = Array.isArray(saved.completedOrders) ? saved.completedOrders.filter((id): id is string => typeof id === 'string' && id.length <= 128).slice(-30) : [];
+      setState({ scope, items, warning: '', completedOrders });
+    } catch { setState({ scope, items: [], completedOrders: [], warning: 'Не удалось восстановить корзину. Можно собрать её заново.' }); }
   }, [scope]);
   useEffect(() => {
     if (!scope || state.scope !== scope) return;
-    try { localStorage.setItem(storageKey(scope), JSON.stringify({ version: 1, items: state.items })); }
+    try { localStorage.setItem(storageKey(scope), JSON.stringify({ version: 1, items: state.items, completedOrders: state.completedOrders })); }
     catch { setState((current) => current.warning ? current : { ...current, warning: 'Браузер не сохраняет корзину. После закрытия она может пропасть.' }); }
-  }, [scope, state.scope, state.items]);
+  }, [scope, state.scope, state.items, state.completedOrders]);
   const ready = Boolean(scope && state.scope === scope);
   const items = ready ? state.items : [];
   const add = (item: CartItem): string | null => {
@@ -35,5 +40,21 @@ export function useCart(scope: string | null) {
   }, []);
   const acceptPrices = (prices: ReadonlyMap<string, number>) => setState((current) => ({ ...current,
     items: current.items.map((item) => ({ ...item, expectedUnitPriceKopecks: prices.get(cartKey(item)) ?? item.expectedUnitPriceKopecks })) }));
-  return { items, ready, warning: state.warning, add, update, acceptPrices };
+  const complete = (orderId: string, submitted: CartItem[]) => {
+    if (!scope || !ready) throw new Error('Корзина ещё загружается.');
+    // Commit the reduced cart and receipt together before clearing the pending request.
+    const raw = localStorage.getItem(storageKey(scope));
+    const currentItems = decodeCart(raw);
+    const saved = raw ? JSON.parse(raw) as { completedOrders?: unknown } : {};
+    const completedOrders = Array.isArray(saved.completedOrders) ? saved.completedOrders.filter((id): id is string => typeof id === 'string').slice(-30) : [];
+    if (completedOrders.includes(orderId)) return;
+    const remaining = currentItems.flatMap((item) => {
+      const ordered = submitted.find((entry) => cartKey(entry) === cartKey(item));
+      const quantity = item.quantity - (ordered?.quantity ?? 0);
+      return quantity > 0 ? [{ ...item, quantity }] : [];
+    });
+    localStorage.setItem(storageKey(scope), JSON.stringify({ version: 1, items: remaining, completedOrders: [...completedOrders, orderId] }));
+    setState((current) => ({ ...current, items: remaining, completedOrders: [...completedOrders, orderId].slice(-30) }));
+  };
+  return { items, ready, warning: state.warning, add, update, acceptPrices, complete };
 }

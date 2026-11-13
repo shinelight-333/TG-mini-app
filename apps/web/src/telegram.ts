@@ -10,7 +10,7 @@ interface TelegramApp {
   disableClosingConfirmation(): void;
 }
 declare global { interface Window { Telegram?: { WebApp?: TelegramApp } } }
-interface Login { token: string; expiresAt: string; user: { id: string; telegramId: string; firstName: string; isAdmin: boolean } }
+export interface Login { token: string; expiresAt: string; user: { id: string; telegramId: string; firstName: string; isAdmin: boolean; canMessage?: boolean } }
 type Auth = { status: 'loading' } | { status: 'demo' } | { status: 'verified'; login: Login } | { status: 'error'; message: string };
 
 // Shared only for this page lifetime, including React StrictMode. Never persist session credentials.

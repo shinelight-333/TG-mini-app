@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowDown, ArrowUpRight, Clock3, Coffee, Info, Leaf, MapPin, ShoppingBag } from 'lucide-react';
 import { formatPrice, quoteCart, shop } from '@coffee-grounds/shared';
-import type { Catalog, CategoryId, MenuProduct } from '@coffee-grounds/shared';
+import type { Catalog, CategoryId, MenuProduct, OrderView } from '@coffee-grounds/shared';
 import { ProductArt } from './components/ProductArt.tsx';
 import { Modal } from './components/Modal.tsx';
 import { ProductPicker } from './components/ProductPicker.tsx';
@@ -9,6 +9,9 @@ import { Cart } from './components/Cart.tsx';
 import { requestJson } from './api.ts';
 import { useCart } from './use-cart.ts';
 import { useTelegram, useTelegramNavigation } from './telegram.ts';
+import { Checkout } from './components/Checkout.tsx';
+import { Orders, OrderDetails } from './components/Orders.tsx';
+import { hasPendingOrder } from './pending-order.ts';
 import styles from './styles/App.module.css';
 
 export function App() {
@@ -16,14 +19,22 @@ export function App() {
   const [selectedProduct, setSelectedProduct] = useState<MenuProduct | null>(null);
   const [showAbout, setShowAbout] = useState(false);
   const [showCart, setShowCart] = useState(false);
+  const [showCheckout, setShowCheckout] = useState(false);
+  const [page, setPage] = useState<'menu' | 'orders' | 'staff'>('menu');
+  const [selectedOrder, setSelectedOrder] = useState<{ order: OrderView; staff: boolean } | null>(null);
+  const [ordersRefresh, setOrdersRefresh] = useState(0);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [catalogError, setCatalogError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [announcement, setAnnouncement] = useState('');
   const auth = useTelegram();
   const cart = useCart(auth.status === 'demo' ? 'demo' : auth.status === 'verified' ? `telegram:${auth.login.user.telegramId}` : null);
-  const closeModal = useCallback(() => { setSelectedProduct(null); setShowAbout(false); setShowCart(false); }, []);
-  useTelegramNavigation(Boolean(selectedProduct || showAbout || showCart), closeModal, cart.items.length > 0);
+  const closeModal = useCallback(() => { setSelectedProduct(null); setShowAbout(false); setShowCart(false); setShowCheckout(false); setSelectedOrder(null); }, []);
+  const modalOpen = Boolean(selectedProduct || showAbout || showCart || showCheckout || selectedOrder);
+  const goBack = useCallback(() => { if (modalOpen) closeModal(); else setPage('menu'); }, [modalOpen, closeModal]);
+  useTelegramNavigation(modalOpen || page !== 'menu', goBack, cart.items.length > 0);
+  useEffect(() => { if (auth.status === 'error') { setPage('menu'); closeModal(); } }, [auth.status, closeModal]);
+  const pendingOrder = auth.status === 'verified' && hasPendingOrder(auth.login.user.telegramId);
   useEffect(() => {
     const controller = new AbortController();
     setCatalogError('');
@@ -50,8 +61,14 @@ export function App() {
         </div>
         <button type="button" className={styles.aboutButton} aria-label="О кофейне" onClick={() => setShowAbout(true)}><Info size={18} aria-hidden="true" /><span>О кофейне</span></button>
       </header>
+      {auth.status === 'verified' && <nav className={styles.appNav} aria-label="Раздел приложения">
+        <button type="button" aria-current={page === 'menu' ? 'page' : undefined} onClick={() => setPage('menu')}>Меню</button>
+        <button type="button" aria-current={page === 'orders' ? 'page' : undefined} onClick={() => setPage('orders')}>Мои заказы</button>
+        {auth.login.user.isAdmin && <button type="button" aria-current={page === 'staff' ? 'page' : undefined} onClick={() => setPage('staff')}>Сотрудник</button>}
+      </nav>}
+      {pendingOrder && <button type="button" className={styles.secondaryButton} onClick={() => setShowCheckout(true)}>Проверить незавершённое оформление</button>}
 
-      <main>
+      {page === 'menu' && <main>
         <div className={styles.intro}><p>{shop.tagline}</p><span><Clock3 size={14} aria-hidden="true" />{shop.opensAt}–{shop.closesAt}</span></div>
         <section className={styles.hero} aria-labelledby="hero-title">
           <div className={styles.heroCopy}>
@@ -106,17 +123,29 @@ export function App() {
         </section>
 
         <section className={styles.pickupNote} aria-label="Самовывоз"><span className={styles.pickupIcon}><MapPin size={22} aria-hidden="true" /></span><div><h2>По пути за хорошим настроением</h2><p>Самовывоз · ежедневно {shop.opensAt}–{shop.closesAt}<br />Приём заказов до {shop.ordersCloseAt}, по московскому времени.</p></div></section>
-      </main>
+      </main>}
+      {page !== 'menu' && auth.status === 'verified' && <main><Orders key={page} token={auth.login.token} staff={page === 'staff'} refresh={ordersRefresh}
+        onSelect={(order) => setSelectedOrder({ order, staff: page === 'staff' })} /></main>}
 
       <footer className={styles.footer}><span>Coffee Grounds</span><span>Демонстрационный проект для портфолио</span></footer>
       <p className={styles.srOnly} role="status">{announcement}</p>
-      {catalog && cart.ready && <div className={styles.cartDock}><button type="button" onClick={() => setShowCart(true)} className={styles.cartButton}>
+      {page === 'menu' && catalog && cart.ready && <div className={styles.cartDock}><button type="button" onClick={() => setShowCart(true)} className={styles.cartButton}>
         <ShoppingBag size={20} aria-hidden="true" /><span>Корзина{count > 0 && ` · ${count}`}</span><strong>{count ? total !== null ? `≈ ${formatPrice(total)}` : 'Проверить' : 'Выбрать кофе'}</strong>
       </button></div>}
 
       {selectedProduct && catalog && <ProductPicker key={selectedProduct.id} product={selectedProduct} catalog={catalog} enabled={cart.ready} onClose={closeModal}
         onAdd={(item) => { const error = cart.add(item); if (!error) setAnnouncement(`${selectedProduct.name} добавлен в корзину. Всего: ${count + item.quantity}.`); return error; }} />}
-      {showCart && catalog && cart.ready && <Cart items={cart.items} catalog={catalog} storageWarning={cart.warning} onClose={closeModal} onUpdate={cart.update} onAcceptPrices={cart.acceptPrices} />}
+      {showCart && catalog && cart.ready && <Cart items={cart.items} catalog={catalog} storageWarning={cart.warning} onClose={closeModal} onUpdate={cart.update} onAcceptPrices={cart.acceptPrices}
+        canCheckout={auth.status === 'verified'} onCheckout={() => { setShowCart(false); setShowCheckout(true); }} />}
+      {showCheckout && auth.status === 'verified' && <Checkout items={cart.items} login={auth.login} onClose={closeModal}
+        onBack={() => { setShowCheckout(false); setShowCart(true); setAttempt(attempt + 1); }}
+        onSuccess={(order, submitted) => {
+          try { cart.complete(order.id, submitted); }
+          catch { throw new Error('Заказ создан, но корзина не обновилась. Включите сохранение данных и повторите проверку оформления.'); }
+          setShowCheckout(false); setPage('orders'); setSelectedOrder({ order, staff: false }); setOrdersRefresh((value) => value + 1);
+        }} />}
+      {selectedOrder && auth.status === 'verified' && <OrderDetails key={selectedOrder.order.id} initial={selectedOrder.order} token={auth.login.token}
+        staff={selectedOrder.staff} onClose={closeModal} onChanged={() => setOrdersRefresh((value) => value + 1)} />}
       {showAbout && (
         <Modal labelId="about-title" onClose={() => setShowAbout(false)}>
           <div className={styles.aboutContent}><span className={styles.brandMark}><Coffee size={28} aria-hidden="true" /></span><span className={styles.eyebrow}>Твоя кофейная пауза</span><h2 id="about-title">Coffee Grounds</h2>

@@ -1,17 +1,20 @@
 import { categories } from '@coffee-grounds/shared';
 import type { Catalog, ProductArt } from '@coffee-grounds/shared';
 import type { PrismaClient } from './generated/prisma/client.ts';
+import type { Prisma } from './generated/prisma/client.ts';
 
 const artwork = new Set<string>(['cup', 'iced', 'tonic', 'lemonade', 'croissant', 'cake', 'brownie']);
 
 export async function readCatalog(database: PrismaClient): Promise<Catalog> {
-  const [categoryRows, productRows, groupRows] = await database.$transaction([
-    database.category.findMany({ orderBy: [{ position: 'asc' }, { id: 'asc' }] }),
-    database.product.findMany({ orderBy: [{ position: 'asc' }, { id: 'asc' }], include: {
+  return database.$transaction((tx) => readCatalogInTransaction(tx), { isolationLevel: 'RepeatableRead' });
+}
+
+export async function readCatalogInTransaction(database: Prisma.TransactionClient): Promise<Catalog> {
+  const categoryRows = await database.category.findMany({ orderBy: [{ position: 'asc' }, { id: 'asc' }] });
+  const productRows = await database.product.findMany({ orderBy: [{ position: 'asc' }, { id: 'asc' }], include: {
       variants: { orderBy: [{ position: 'asc' }, { id: 'asc' }] }, modifiers: { orderBy: { groupId: 'asc' } },
-    } }),
-    database.modifierGroup.findMany({ orderBy: { id: 'asc' }, include: { options: { orderBy: [{ position: 'asc' }, { id: 'asc' }] } } }),
-  ], { isolationLevel: 'RepeatableRead' });
+  } });
+  const groupRows = await database.modifierGroup.findMany({ orderBy: { id: 'asc' }, include: { options: { orderBy: [{ position: 'asc' }, { id: 'asc' }] } } });
   return {
     categories: categoryRows.map((row) => ({ id: row.id, name: row.name, subtitle: categories.find((entry) => entry.id === row.id)?.subtitle ?? row.name })),
     products: productRows.map((row) => ({ id: row.id, categoryId: row.categoryId, name: row.name,
