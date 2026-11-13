@@ -1,0 +1,193 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../apps/server/src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrderStatus {
+  NEW
+  ACCEPTED
+  PREPARING
+  READY
+  COMPLETED
+  CANCELLED
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+model User {
+  id         String   @id @default(cuid())
+  telegramId BigInt   @unique
+  firstName  String
+  username   String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @db.Timestamptz(3)
+  orders     Order[]
+  events     OrderEvent[]
+}
+
+model Category {
+  id       String @id
+  name     String
+  position Int
+  products Product[]
+}
+
+model Product {
+  id           String @id
+  categoryId   String
+  category     Category @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  name         String
+  description  String
+  ingredients  String
+  art          String
+  imageUrl     String?
+  tag          String?
+  available    Boolean @default(true)
+  position     Int
+  variants     ProductVariant[]
+  modifiers    ProductModifierGroup[]
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([categoryId, position])
+}
+
+model ProductVariant {
+  id           String @id
+  productId    String
+  product      Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  label        String
+  volumeMl     Int?
+  priceKopecks Int
+  available    Boolean @default(true)
+  position     Int
+
+  @@index([productId, position])
+}
+
+model ModifierGroup {
+  id       String @id
+  name     String
+  options  ModifierOption[]
+  products ProductModifierGroup[]
+}
+
+model ModifierOption {
+  id              String @id
+  groupId         String
+  group           ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  name            String
+  priceKopecks    Int
+  available       Boolean @default(true)
+  position        Int
+
+  @@index([groupId, position])
+}
+
+model ProductModifierGroup {
+  productId String
+  groupId   String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  group     ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Restrict)
+
+  @@id([productId, groupId])
+}
+
+model Order {
+  id                 String @id @default(cuid())
+  number             Int @unique @default(autoincrement())
+  userId             String
+  user               User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  idempotencyKey     String
+  requestHash        String
+  status             OrderStatus @default(NEW)
+  version            Int @default(0)
+  totalKopecks        Int
+  currency           String @default("RUB")
+  pickupAt           DateTime @db.Timestamptz(3)
+  comment            String?
+  cancellationReason String?
+  isDemo             Boolean @default(true)
+  createdAt          DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime @updatedAt @db.Timestamptz(3)
+  items              OrderItem[]
+  events             OrderEvent[]
+  notifications      Notification[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([status, pickupAt])
+}
+
+// Snapshots intentionally do not depend on current catalog rows.
+model OrderItem {
+  id                  String @id @default(cuid())
+  orderId             String
+  order               Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  productIdSnapshot   String
+  variantIdSnapshot   String
+  productNameSnapshot String
+  variantSnapshot     String
+  basePriceKopecks     Int
+  unitPriceKopecks     Int
+  quantity            Int
+  totalKopecks         Int
+  modifiers           OrderItemModifier[]
+
+  @@index([orderId])
+}
+
+model OrderItemModifier {
+  id                  String @id @default(cuid())
+  orderItemId         String
+  item                OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Restrict)
+  groupIdSnapshot     String
+  optionIdSnapshot    String
+  groupNameSnapshot   String
+  optionNameSnapshot  String
+  priceKopecks        Int
+
+  @@index([orderItemId])
+}
+
+model OrderEvent {
+  id          String @id @default(cuid())
+  orderId     String
+  order       Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  actorId     String?
+  actor       User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+  fromStatus  OrderStatus?
+  toStatus    OrderStatus
+  reason      String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([orderId, createdAt])
+}
+
+// Outbox entries will be inserted in the same transaction as an order/status change.
+model Notification {
+  id               String @id @default(cuid())
+  orderId          String
+  order            Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  deduplicationKey String @unique
+  chatId           BigInt
+  kind             String
+  payload          Json
+  status           NotificationStatus @default(PENDING)
+  attempts         Int @default(0)
+  nextAttemptAt    DateTime @default(now()) @db.Timestamptz(3)
+  lastErrorCode    String?
+  telegramMessageId Int?
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  sentAt           DateTime? @db.Timestamptz(3)
+
+  @@index([status, nextAttemptAt])
+}

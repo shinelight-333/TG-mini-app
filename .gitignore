@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.pnpm-store/
+.cache/
+.sites-runtime/
+.env
+.env.*
+!.env.example
+*.log
+*.tsbuildinfo
+apps/server/src/generated/
+coverage/
+playwright-report/
+test-results/
+.DS_Store
+Thumbs.db

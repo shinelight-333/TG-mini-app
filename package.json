@@ -1,0 +1,29 @@
+{
+  "name": "coffee-grounds",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "pnpm@11.25.0",
+  "engines": { "node": ">=24.11.0 <25", "pnpm": ">=11 <12" },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @coffee-grounds/web --filter @coffee-grounds/server dev",
+    "dev:web": "pnpm --filter @coffee-grounds/web dev",
+    "dev:server": "pnpm --filter @coffee-grounds/server dev",
+    "dev:bot": "pnpm --filter @coffee-grounds/server bot",
+    "build": "pnpm --filter @coffee-grounds/web build",
+    "typecheck": "pnpm -r typecheck",
+    "db:up": "docker compose up -d postgres",
+    "db:stop": "docker compose stop postgres",
+    "db:generate": "prisma generate",
+    "db:validate": "prisma validate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:seed": "prisma db seed"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "dotenv": "18.0.10",
+    "prisma": "7.10.1",
+    "typescript": "6.0.3"
+  }
+}
