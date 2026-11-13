@@ -1,17 +1,44 @@
-import { useState } from 'react';
-import { ArrowDown, ArrowUpRight, Clock3, Coffee, Info, Leaf, MapPin } from 'lucide-react';
-import { categories, demoMenu, formatPrice, shop } from '@coffee-grounds/shared';
-import type { CategoryId, MenuProduct } from '@coffee-grounds/shared';
+import { useCallback, useEffect, useState } from 'react';
+import { ArrowDown, ArrowUpRight, Clock3, Coffee, Info, Leaf, MapPin, ShoppingBag } from 'lucide-react';
+import { formatPrice, quoteCart, shop } from '@coffee-grounds/shared';
+import type { Catalog, CategoryId, MenuProduct } from '@coffee-grounds/shared';
 import { ProductArt } from './components/ProductArt.tsx';
 import { Modal } from './components/Modal.tsx';
+import { ProductPicker } from './components/ProductPicker.tsx';
+import { Cart } from './components/Cart.tsx';
+import { requestJson } from './api.ts';
+import { useCart } from './use-cart.ts';
+import { useTelegram, useTelegramNavigation } from './telegram.ts';
 import styles from './styles/App.module.css';
 
 export function App() {
   const [categoryId, setCategoryId] = useState<CategoryId>('coffee');
   const [selectedProduct, setSelectedProduct] = useState<MenuProduct | null>(null);
   const [showAbout, setShowAbout] = useState(false);
-  const currentCategory = categories.find((category) => category.id === categoryId) ?? categories[0];
-  const products = demoMenu.filter((product) => product.categoryId === categoryId);
+  const [showCart, setShowCart] = useState(false);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [catalogError, setCatalogError] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const [announcement, setAnnouncement] = useState('');
+  const auth = useTelegram();
+  const cart = useCart(auth.status === 'demo' ? 'demo' : auth.status === 'verified' ? `telegram:${auth.login.user.telegramId}` : null);
+  const closeModal = useCallback(() => { setSelectedProduct(null); setShowAbout(false); setShowCart(false); }, []);
+  useTelegramNavigation(Boolean(selectedProduct || showAbout || showCart), closeModal, cart.items.length > 0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setCatalogError('');
+    void requestJson<Catalog>('/api/catalog', { signal: controller.signal }).then((data) => {
+      if (controller.signal.aborted) return;
+      setCatalog(data);
+      setCategoryId((current) => data.categories.some((category) => category.id === current) ? current : data.categories[0]?.id ?? 'coffee');
+    }).catch((error: unknown) => { if (!controller.signal.aborted) setCatalogError(error instanceof Error ? error.message : 'Меню временно недоступно.'); });
+    return () => controller.abort();
+  }, [attempt]);
+  const categories = catalog?.categories ?? [];
+  const currentCategory = categories.find((category) => category.id === categoryId);
+  const products = catalog?.products.filter((product) => product.categoryId === categoryId) ?? [];
+  const total = catalog ? quoteCart(catalog, cart.items).totalKopecks : null;
+  const count = cart.items.reduce((sum, item) => sum + item.quantity, 0);
 
   return (
     <div className={styles.shell}>
@@ -41,9 +68,15 @@ export function App() {
         </section>
 
         <div className={styles.demoNotice}><span className={styles.demoDot} /><p>Демо-кофейня <span>· Реальные заказы не принимаются</span></p></div>
+        <p className={styles.sessionStatus} role="status">{auth.status === 'loading' ? 'Подключаемся…'
+          : auth.status === 'verified' ? `${auth.login.user.firstName}, добро пожаловать! Вход через Telegram подтверждён.`
+          : auth.status === 'error' ? auth.message : 'Демо в браузере · корзина хранится только на этом устройстве.'}</p>
+        {cart.warning && <p className={styles.error} role="status">{cart.warning}</p>}
 
         <section id="menu" className={styles.menu} aria-labelledby="menu-title">
-          <div className={styles.menuHeading}><div><span className={styles.eyebrow}>Наше меню</span><h2 id="menu-title">{currentCategory.subtitle}</h2></div><span className={styles.menuCount} aria-live="polite">В меню: {products.length}</span></div>
+          <div className={styles.menuHeading}><div><span className={styles.eyebrow}>Наше меню</span><h2 id="menu-title">{currentCategory?.subtitle ?? 'Кофе и маленькие радости'}</h2></div>{catalog && <span className={styles.menuCount} aria-live="polite">В меню: {products.length}</span>}</div>
+          {catalogError ? <div className={styles.loadState} role="alert"><p>{catalogError}</p><button type="button" className={styles.secondaryButton} onClick={() => setAttempt(attempt + 1)}>Загрузить меню снова</button></div>
+            : !catalog ? <p className={styles.loadState} role="status">Готовим меню…</p> : !products.length && <p className={styles.loadState}>В этой категории пока нет товаров.</p>}
           <div className={styles.categories} role="group" aria-label="Категория меню">
             {categories.map((category) => (
               <button type="button" key={category.id} aria-pressed={categoryId === category.id}
@@ -54,18 +87,21 @@ export function App() {
             ))}
           </div>
           <div className={styles.productGrid}>
-            {products.map((product) => (
-              <button type="button" className={styles.product} key={product.id} onClick={() => setSelectedProduct(product)}
-                aria-label={`${product.name}, от ${formatPrice(product.variants[0].priceKopecks)}. Посмотреть состав и размеры`}>
+            {products.map((product) => {
+              const variants = product.variants.filter((variant) => variant.available !== false);
+              const available = product.available && variants.length > 0;
+              const minimumPrice = Math.min(...variants.map((variant) => variant.priceKopecks));
+              return <button type="button" className={styles.product} key={product.id} onClick={() => setSelectedProduct(product)}
+                aria-label={`${product.name}, ${available ? `от ${formatPrice(minimumPrice)}. Выбрать размер и добавки` : 'нет в наличии'}`}>
                 <div className={`${styles.productArt} ${styles[product.categoryId]}`}>
                   {product.tag && <span className={styles.productTag}>{product.tag}</span>}
                   <ProductArt kind={product.art} />
                 </div>
                 <div className={styles.productCopy}><h3>{product.name}</h3><p>{product.variants.map((variant) => variant.label).join(' / ')}</p>
-                  <div className={styles.productBottom}><span>{product.variants.length > 1 && <small>от </small>}{formatPrice(product.variants[0].priceKopecks)}</span><span className={styles.productArrow}><ArrowUpRight size={18} aria-hidden="true" /></span></div>
+                  <div className={styles.productBottom}><span>{available ? <>{variants.length > 1 && <small>от </small>}{formatPrice(minimumPrice)}</> : <small>Нет в наличии</small>}</span><span className={styles.productArrow}><ArrowUpRight size={18} aria-hidden="true" /></span></div>
                 </div>
-              </button>
-            ))}
+              </button>;
+            })}
           </div>
         </section>
 
@@ -73,16 +109,14 @@ export function App() {
       </main>
 
       <footer className={styles.footer}><span>Coffee Grounds</span><span>Демонстрационный проект для портфолио</span></footer>
+      <p className={styles.srOnly} role="status">{announcement}</p>
+      {catalog && cart.ready && <div className={styles.cartDock}><button type="button" onClick={() => setShowCart(true)} className={styles.cartButton}>
+        <ShoppingBag size={20} aria-hidden="true" /><span>Корзина{count > 0 && ` · ${count}`}</span><strong>{count ? total !== null ? `≈ ${formatPrice(total)}` : 'Проверить' : 'Выбрать кофе'}</strong>
+      </button></div>}
 
-      {selectedProduct && (
-        <Modal labelId="product-title" onClose={() => setSelectedProduct(null)}>
-          <div className={`${styles.modalArt} ${styles[selectedProduct.categoryId]}`}><ProductArt kind={selectedProduct.art} /></div>
-          <div className={styles.modalBody}><span className={styles.eyebrow}>Coffee Grounds</span><h2 id="product-title">{selectedProduct.name}</h2><p>{selectedProduct.description}</p>
-            <div className={styles.variantList}>{selectedProduct.variants.map((variant) => <div key={variant.id}><span>{variant.label}</span><strong>{formatPrice(variant.priceKopecks)}</strong></div>)}</div>
-            <h3>Состав</h3><p>{selectedProduct.ingredients}</p><p className={styles.modalDemo}>Демонстрационное меню. Оформление заказов недоступно.</p>
-          </div>
-        </Modal>
-      )}
+      {selectedProduct && catalog && <ProductPicker key={selectedProduct.id} product={selectedProduct} catalog={catalog} enabled={cart.ready} onClose={closeModal}
+        onAdd={(item) => { const error = cart.add(item); if (!error) setAnnouncement(`${selectedProduct.name} добавлен в корзину. Всего: ${count + item.quantity}.`); return error; }} />}
+      {showCart && catalog && cart.ready && <Cart items={cart.items} catalog={catalog} storageWarning={cart.warning} onClose={closeModal} onUpdate={cart.update} onAcceptPrices={cart.acceptPrices} />}
       {showAbout && (
         <Modal labelId="about-title" onClose={() => setShowAbout(false)}>
           <div className={styles.aboutContent}><span className={styles.brandMark}><Coffee size={28} aria-hidden="true" /></span><span className={styles.eyebrow}>Твоя кофейная пауза</span><h2 id="about-title">Coffee Grounds</h2>

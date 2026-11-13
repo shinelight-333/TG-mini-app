@@ -11,6 +11,8 @@
     "dev:server": "pnpm --filter @coffee-grounds/server dev",
     "dev:bot": "pnpm --filter @coffee-grounds/server bot",
     "build": "pnpm --filter @coffee-grounds/web build",
+    "preview:app": "pnpm --filter @coffee-grounds/server start -- --serve-web",
+    "test": "pnpm --filter @coffee-grounds/server test",
     "typecheck": "pnpm -r typecheck",
     "db:up": "docker compose up -d postgres",
     "db:stop": "docker compose stop postgres",

@@ -17,6 +17,7 @@
   --warm: #f1e9dc;
   --cold: #e6ece4;
   --focus: #b16d26;
+  --error: #99532c;
 }
 
 * { box-sizing: border-box; }
@@ -48,6 +49,7 @@ svg { display: block; max-width: 100%; }
     --warm: #443c30;
     --cold: #2d4640;
     --focus: #e6b775;
+    --error: #efb28a;
   }
 }
 

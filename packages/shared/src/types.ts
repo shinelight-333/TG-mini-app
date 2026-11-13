@@ -1,4 +1,4 @@
-export type CategoryId = 'coffee' | 'cold' | 'desserts';
+export type CategoryId = string;
 export type ProductArt = 'cup' | 'iced' | 'tonic' | 'lemonade' | 'croissant' | 'cake' | 'brownie';
 
 export interface ProductVariant {
@@ -6,12 +6,14 @@ export interface ProductVariant {
   label: string;
   priceKopecks: number;
   volumeMl?: number;
+  available?: boolean;
 }
 
 export interface ModifierOption {
   id: string;
   name: string;
   priceKopecks: number;
+  available?: boolean;
 }
 
 export interface ModifierGroup {
@@ -29,7 +31,7 @@ export interface MenuProduct {
   art: ProductArt;
   tag?: string;
   available: boolean;
-  variants: readonly [ProductVariant, ...ProductVariant[]];
+  variants: readonly ProductVariant[];
   modifierGroupIds: readonly string[];
 }
 
