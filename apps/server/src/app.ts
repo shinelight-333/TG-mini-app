@@ -9,6 +9,8 @@ import { bearerToken, verifyTelegramInitData } from './telegram-auth.ts';
 import { DomainError } from './domain-error.ts';
 import type { OrderService } from './orders.ts';
 import { registerOrderRoutes } from './order-routes.ts';
+import type { MenuAdminService } from './menu-admin.ts';
+import { registerMenuRoutes } from './menu-routes.ts';
 
 export interface AppServices {
   catalog(): Promise<Catalog>;
@@ -18,6 +20,7 @@ export interface AppServices {
   serveWeb?: boolean;
   logger?: boolean;
   orders?: OrderService;
+  menu?: MenuAdminService;
 }
 
 export async function createApp(services: AppServices) {
@@ -43,7 +46,7 @@ export async function createApp(services: AppServices) {
     reply.code(status >= 400 && status <= 599 ? status : 500).send({ message });
   });
   if (services.close) app.addHook('onClose', async () => { await services.close?.(); });
-  app.get('/api/health', async () => ({ status: 'ok', scope: 'process', stage: 3 }));
+  app.get('/api/health', async () => ({ status: 'ok', scope: 'process', stage: 4 }));
   app.get('/api/shop', async () => shop);
   app.get('/api/catalog', { config: { rateLimit: { max: 120 } } }, services.catalog);
   app.post<{ Body: unknown }>('/api/cart/quote', { config: { rateLimit: { max: 120 } } }, async (request, reply) => {
@@ -70,6 +73,7 @@ export async function createApp(services: AppServices) {
     return user ?? reply.code(401).send({ message: 'Откройте приложение из Telegram заново.' });
   });
   if (services.orders) registerOrderRoutes(app, services.auth, services.orders);
+  if (services.menu) registerMenuRoutes(app, services.auth, services.menu);
   if (services.serveWeb) app.register(fastifyStatic, {
     root: fileURLToPath(new URL('../../web/dist', import.meta.url)), dotfiles: 'deny', index: 'index.html',
   });

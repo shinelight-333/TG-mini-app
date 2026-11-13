@@ -21,6 +21,7 @@ export function registerOrderRoutes(app: FastifyInstance, auth: AuthStore, order
     if (!isCreateOrderInput(request.body)) throw new DomainError(400, 'INVALID_ORDER', 'Некорректные данные заказа.');
     return orders.create(user, request.body);
   });
+  app.get<{ Params: { id: string } }>('/api/orders/:id/repeat', { config: { rateLimit: { max: 60 } } }, async (request) => orders.repeat(await actor(request), request.params.id));
   for (const staff of [false, true]) {
     const prefix = staff ? '/api/staff/orders' : '/api/orders';
     app.get<{ Querystring: { cursor?: string; status?: string } }>(prefix, { config: { rateLimit: { max: 120 } },

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { cartKey, MAX_CART_LINES, MAX_QUANTITY } from '@coffee-grounds/shared';
+import { cartKey, isCartItems, MAX_CART_LINES, MAX_QUANTITY } from '@coffee-grounds/shared';
 import type { CartItem } from '@coffee-grounds/shared';
 import { decodeCart, storageKey } from './cart-storage.ts';
 
@@ -56,5 +56,10 @@ export function useCart(scope: string | null) {
     localStorage.setItem(storageKey(scope), JSON.stringify({ version: 1, items: remaining, completedOrders: [...completedOrders, orderId] }));
     setState((current) => ({ ...current, items: remaining, completedOrders: [...completedOrders, orderId].slice(-30) }));
   };
-  return { items, ready, warning: state.warning, add, update, acceptPrices, complete };
+  const replace = (items: CartItem[]) => {
+    if (!ready || !isCartItems(items)) throw new Error('Не удалось заменить корзину. Обновите список позиций.');
+    localStorage.setItem(storageKey(scope!), JSON.stringify({ version: 1, items, completedOrders: state.completedOrders }));
+    setState((current) => ({ ...current, items }));
+  };
+  return { items, ready, warning: state.warning, add, update, acceptPrices, complete, replace };
 }

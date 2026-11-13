@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatPrice, isTerminalStatus, nextOrderStatus, orderStatusLabels } from '@coffee-grounds/shared';
 import type { OrderPage, OrderStatus, OrderView } from '@coffee-grounds/shared';
-import { requestJson } from '../api.ts';
+import { useCommerce } from '../commerce.tsx';
 import { Modal } from './Modal.tsx';
 import styles from '../styles/App.module.css';
 
 const time = (value: string) => new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 export function Status({ value }: { value: OrderStatus }) { return <span className={styles.orderStatus} data-status={value}>{orderStatusLabels[value]}</span>; }
 
-export function Orders({ token, staff, refresh, onSelect }: { token: string; staff: boolean; refresh: number; onSelect(order: OrderView): void }) {
+export function Orders({ token, staff, refresh, onSelect, onRepeat, repeatBlocked }: {
+  token: string; staff: boolean; refresh: number; onSelect(order: OrderView): void; onRepeat(order: OrderView): void; repeatBlocked: boolean;
+}) {
+  const { request: requestJson } = useCommerce();
   const [orders, setOrders] = useState<OrderView[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [filter, setFilter] = useState(staff ? 'active' : 'all');
@@ -44,9 +47,10 @@ export function Orders({ token, staff, refresh, onSelect }: { token: string; sta
   }
   return <section className={styles.ordersPage} aria-labelledby="orders-title"><span className={styles.eyebrow}>{staff ? 'Рабочее место сотрудника' : 'Coffee Grounds'}</span>
     <h1 id="orders-title">{staff ? 'Заказы кофейни' : 'Мои заказы'}</h1><p className={styles.quoteStatus}>Демонстрационные заказы · самовывоз по времени Москвы.</p>
-    <div className={styles.ordersToolbar}>{staff && <label>Показать<select value={filter} onChange={(event) => setFilter(event.target.value)}>
-      <option value="active">В работе</option><option value="NEW">Новые</option><option value="READY">Готовые</option><option value="all">Все</option>
-    </select></label>}<button type="button" className={styles.aboutButton} disabled={loading} onClick={() => setAttempt(attempt + 1)}>Обновить</button></div>
+    <div className={styles.ordersToolbar}><label>Показать<select value={filter} onChange={(event) => setFilter(event.target.value)}>
+      <option value="all">Все</option><option value="active">В работе</option>{staff && <option value="NEW">Новые</option>}
+      <option value="READY">Готовые</option><option value="COMPLETED">Выданные</option><option value="CANCELLED">Отменённые</option>
+    </select></label><button type="button" className={styles.aboutButton} disabled={loading} onClick={() => setAttempt(attempt + 1)}>Обновить</button></div>
     {error && <p className={styles.error} role="alert">{error}</p>}
     {!orders.length && <p className={styles.loadState} role="status">{loading ? 'Загружаем заказы…' : error ? 'Список временно недоступен.' : 'Здесь пока нет заказов.'}</p>}
     <div className={styles.orderGrid}>{orders.map((order) => <article key={order.id} className={styles.orderCard}>
@@ -58,12 +62,17 @@ export function Orders({ token, staff, refresh, onSelect }: { token: string; sta
       </li>)}</ul>
       <div className={styles.orderCardTotal}><span>Итого</span><strong>{formatPrice(order.totalKopecks)}</strong></div>
       <button type="button" className={styles.secondaryButton} aria-label={`Подробнее о заказе №${order.number}`} onClick={() => onSelect(order)}>Подробнее</button>
+      {!staff && <><button type="button" className={styles.primaryButton} aria-label={`Повторить заказ №${order.number}`} disabled={repeatBlocked} onClick={() => onRepeat(order)}>Повторить заказ</button>
+        {repeatBlocked && <p className={styles.notice}>Сначала проверьте незавершённое оформление.</p>}</>}
     </article>)}</div>
     {cursor && <button type="button" className={styles.secondaryButton} disabled={loading} onClick={() => { void more(); }}>Показать ещё</button>}
   </section>;
 }
 
-export function OrderDetails({ initial, token, staff, onClose, onChanged }: { initial: OrderView; token: string; staff: boolean; onClose(): void; onChanged(): void }) {
+export function OrderDetails({ initial, token, staff, onClose, onChanged, onRepeat, repeatBlocked }: {
+  initial: OrderView; token: string; staff: boolean; onClose(): void; onChanged(): void; onRepeat(order: OrderView): void; repeatBlocked: boolean;
+}) {
+  const { request: requestJson } = useCommerce();
   const [order, setOrder] = useState(initial);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -111,6 +120,8 @@ export function OrderDetails({ initial, token, staff, onClose, onChanged }: { in
     {order.comment && <p className={styles.orderComment}>Комментарий: {order.comment}</p>}
     {order.cancellationReason && <p className={styles.notice}>Причина отмены: {order.cancellationReason}</p>}
     {error && <p className={styles.error} role="alert">{error}</p>}
+    {!staff && <><button type="button" className={styles.secondaryButton} disabled={busy || repeatBlocked} onClick={() => onRepeat(order)}>Повторить заказ</button>
+      {repeatBlocked && <p className={styles.notice}>Сначала проверьте незавершённое оформление.</p>}</>}
     {next && !cancelling && <button type="button" className={styles.primaryButton} disabled={busy} onClick={() => { void change(next); }}>{next === 'ACCEPTED' ? 'Принять заказ' : next === 'PREPARING' ? 'Начать готовить' : next === 'READY' ? 'Заказ готов' : 'Выдать заказ'}</button>}
     {canCancel && !cancelling && <button type="button" className={styles.secondaryButton} disabled={busy} onClick={() => setCancelling(true)}>Отменить заказ</button>}
     {canCancel && cancelling && <div className={styles.cancelForm}><p>Подтвердить отмену заказа?</p>{staff && <label>Причина отмены<textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} rows={2} /></label>}

@@ -10,3 +10,4 @@ export async function requestJson<T>(path: string, init: RequestInit = {}): Prom
   }
   return response.json() as Promise<T>;
 }
+export type ApiClient = typeof requestJson;

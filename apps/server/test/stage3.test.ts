@@ -85,7 +85,7 @@ test('notification contents include the purchased options and leave room within 
 test('order routes require a real session and staff privileges, reject client identity fields', async (context) => {
   let called = 0;
   const session = newSessionToken();
-  const service: OrderService = { create: async () => { called++; throw new Error('should not reach'); },
+  const service: OrderService = { repeat: async () => { called++; throw new Error('should not reach'); }, create: async () => { called++; throw new Error('should not reach'); },
     get: async () => { called++; throw new Error('should not reach'); }, list: async () => { called++; return { orders: [], nextCursor: null }; },
     change: async () => { called++; throw new Error('should not reach'); } };
   const app = await createApp({ logger: false, botToken: '', catalog: async () => ({ categories: [], products: [], modifierGroups: [] }), orders: service,

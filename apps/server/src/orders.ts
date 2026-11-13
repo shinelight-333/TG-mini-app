@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { canChangeOrder, canonicalOrder, formatPrice, isCreateOrderInput, quoteCart, shop } from '@coffee-grounds/shared';
+import { canChangeOrder, canonicalOrder, formatPrice, isCreateOrderInput, quoteCart, repeatPreview, shop } from '@coffee-grounds/shared';
+import type { RepeatPreview } from '@coffee-grounds/shared';
 import type { CreateOrderInput, OrderChange, OrderPage, OrderView, OrderStatus } from '@coffee-grounds/shared';
 import type { PrismaClient, Prisma } from './generated/prisma/client.ts';
 import type { SessionUser } from './auth-store.ts';
@@ -21,6 +22,7 @@ function view(order: StoredOrder): OrderView {
 }
 const errorCode = (error: unknown) => error && typeof error === 'object' && 'code' in error ? error.code : null;
 export interface OrderService {
+  repeat(user: SessionUser, id: string): Promise<RepeatPreview>;
   create(user: SessionUser, input: CreateOrderInput): Promise<OrderView>;
   get(user: SessionUser, id: string, staff: boolean): Promise<OrderView>;
   list(user: SessionUser, staff: boolean, cursor?: number, status?: OrderStatus | 'active'): Promise<OrderPage>;
@@ -61,6 +63,17 @@ export function createOrderService(database: PrismaClient, adminIds: Set<string>
     if (notifications.length) await tx.notification.createMany({ data: notifications });
   }
   return {
+    async repeat(user, id) {
+      return database.$transaction(async (tx) => {
+        const order = await tx.order.findFirst({ where: { id, userId: user.id }, include: includeOrder });
+        if (!order) throw new DomainError(404, 'ORDER_NOT_FOUND', 'Заказ не найден.');
+        const items = order.items.map((item) => ({ productId: item.productIdSnapshot, variantId: item.variantIdSnapshot,
+          optionIds: item.modifiers.map((option) => option.optionIdSnapshot), quantity: item.quantity, expectedUnitPriceKopecks: item.unitPriceKopecks }));
+        const preview = repeatPreview(await readCatalogInTransaction(tx), items);
+        preview.quote.lines.forEach((line, index) => { if (!line.unitPriceKopecks && line.error) line.name = order.items[index]!.productNameSnapshot; });
+        return preview;
+      }, { isolationLevel: 'RepeatableRead' });
+    },
     async create(user, input) {
       if (!isCreateOrderInput(input)) throw new DomainError(400, 'INVALID_ORDER', 'Некорректные данные заказа.');
       const normalized = canonicalOrder(input);

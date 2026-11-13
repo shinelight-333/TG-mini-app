@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { formatPrice } from '@coffee-grounds/shared';
 import type { CartItem, CreateOrderInput, PickupOptions, OrderView } from '@coffee-grounds/shared';
 import type { Login } from '../telegram.ts';
-import { ApiError, requestJson } from '../api.ts';
+import { ApiError } from '../api.ts';
+import { useCommerce } from '../commerce.tsx';
 import { clearPendingOrder, readPendingOrder, savePendingOrder } from '../pending-order.ts';
 import { Modal } from './Modal.tsx';
 import styles from '../styles/App.module.css';
@@ -10,6 +11,7 @@ import styles from '../styles/App.module.css';
 export function Checkout({ items, login, onClose, onBack, onSuccess }: {
   items: CartItem[]; login: Login; onClose(): void; onBack(): void; onSuccess(order: OrderView, submitted: CartItem[]): void;
 }) {
+  const { request: requestJson, demo } = useCommerce();
   const scope = login.user.telegramId;
   const [pending, setPending] = useState<CreateOrderInput | null>(null);
   const [storageError, setStorageError] = useState('');
@@ -32,7 +34,7 @@ export function Checkout({ items, login, onClose, onBack, onSuccess }: {
     load();
     const timer = window.setInterval(() => { if (!document.hidden) load(); }, 30_000);
     return () => { controller.abort(); window.clearInterval(timer); };
-  }, [attempt]);
+  }, [attempt, requestJson]);
   const submittedItems = pending?.items ?? items;
   const total = submittedItems.reduce((sum, item) => sum + item.expectedUnitPriceKopecks * item.quantity, 0);
   const selectedTimeExists = pickupAt === 'ASAP' || slots?.slots.some((slot) => slot.value === pickupAt);
@@ -70,7 +72,8 @@ export function Checkout({ items, login, onClose, onBack, onSuccess }: {
     {!pending && (!slots?.acceptingOrders || !selectedTimeExists) && <p className={styles.notice}>{slots?.notice ?? (!selectedTimeExists ? 'Выберите актуальное время.' : 'Загружаем доступное время…')}</p>}
     {!pending && <button type="button" className={styles.textButton} disabled={busy} onClick={() => { setError(''); setAttempt(attempt + 1); }}>Обновить интервалы</button>}
     <div className={styles.cartTotal}><span>К оплате в демо</span><strong>{formatPrice(total)}</strong></div>
-    {!login.user.canMessage && <p className={styles.notice}>Чтобы получать уведомления, отправьте боту /start. Статус заказа всегда доступен в приложении.</p>}
+    {demo ? <p className={styles.notice}>Локальное демо: время 11:00 по Москве. Заказ сохранится только в этом браузере; сообщения не отправляются.</p>
+      : !login.user.canMessage && <p className={styles.notice}>Чтобы получать уведомления, отправьте боту /start. Статус заказа всегда доступен в приложении.</p>}
     {(error || storageError) && <p className={styles.error} role="alert">{storageError || error}</p>}
     <button type="button" className={styles.primaryButton} disabled={busy || Boolean(storageError) || (!pending && (!items.length || !slots?.acceptingOrders || !selectedTimeExists))}
       onClick={() => { void submit(); }}>{busy ? 'Проверяем оформление…' : pending ? 'Проверить оформление' : 'Создать демо-заказ'}</button>

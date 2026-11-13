@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { cartKey, formatPrice, MAX_QUANTITY, quoteCart } from '@coffee-grounds/shared';
 import type { CartItem, CartQuote, Catalog } from '@coffee-grounds/shared';
-import { requestJson } from '../api.ts';
+import { useCommerce } from '../commerce.tsx';
 import { Modal } from './Modal.tsx';
 import styles from '../styles/App.module.css';
 
@@ -12,6 +12,7 @@ export function Cart({ items, catalog, storageWarning, canCheckout, onCheckout, 
   canCheckout: boolean;
   onCheckout(): void;
 }) {
+  const { request: requestJson } = useCommerce();
   const [result, setResult] = useState<{ fingerprint: string; quote?: CartQuote; error?: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const fingerprint = JSON.stringify(items);
@@ -24,7 +25,7 @@ export function Cart({ items, catalog, storageWarning, canCheckout, onCheckout, 
         .catch((error: unknown) => { if (!controller.signal.aborted) setResult({ fingerprint, error: error instanceof Error ? error.message : 'Не удалось проверить цены.' }); });
     }, 300);
     return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [fingerprint, attempt, items]);
+  }, [fingerprint, attempt, items, requestJson]);
   const current = result?.fingerprint === fingerprint ? result : null;
   const quote = current?.quote ?? quoteCart(catalog, items);
   const pending = !current && items.length > 0;

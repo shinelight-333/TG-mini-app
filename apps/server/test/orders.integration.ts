@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.ts';
-import { categories, demoMenu, modifierGroups } from '@coffee-grounds/shared';
+import { categories, demoMenu, modifierGroups, productDraft } from '@coffee-grounds/shared';
 import type { CreateOrderInput } from '@coffee-grounds/shared';
 import type { SessionUser } from '../src/auth-store.ts';
 import { createOrderService } from '../src/orders.ts';
 import { deliverNextNotification, DeliveryError } from '../src/notifications.ts';
 import '../src/env.ts';
+import { createMenuAdminService } from '../src/menu-admin.ts';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url || new URL(url).pathname !== '/coffee_grounds_stage3_test') throw new Error('Integration tests require the isolated coffee_grounds_stage3_test database.');
@@ -19,6 +20,7 @@ const staff: SessionUser = { id: 'test-staff', telegramId: '1002', firstName: 'T
 const outsider: SessionUser = { id: 'test-other', telegramId: '1003', firstName: 'Other', isAdmin: false };
 let clock = new Date('2026-11-13T07:07:00Z');
 const service = createOrderService(database, adminIds, () => clock);
+const menuService = createMenuAdminService(database, adminIds);
 const input = (): CreateOrderInput => ({ idempotencyKey: randomUUID(), pickupAt: 'ASAP', comment: 'Test only',
   items: [{ productId: demoMenu[0]!.id, variantId: demoMenu[0]!.variants[0]!.id, optionIds: ['milk-regular', 'shot-none', 'syrup-none'], quantity: 2, expectedUnitPriceKopecks: 24000 }] });
 
@@ -39,6 +41,8 @@ beforeEach(async () => {
   await database.user.createMany({ data: [customer, staff, outsider].map((user) => ({ id: user.id, telegramId: BigInt(user.telegramId), firstName: user.firstName, canMessage: true })) });
   await database.product.update({ where: { id: 'cappuccino' }, data: { available: true, name: 'Капучино' } });
   await database.productVariant.update({ where: { id: input().items[0]!.variantId }, data: { priceKopecks: 24000 } });
+  await database.productVariant.updateMany({ data: { available: true } });
+  for (const group of modifierGroups) for (const option of group.options) await database.modifierOption.update({ where: { id: option.id }, data: { available: true, priceKopecks: option.priceKopecks } });
   clock = new Date('2026-11-13T07:07:00Z');
 });
 after(() => database.$disconnect());
@@ -124,4 +128,43 @@ test('temporary delivery failures retry, permanent failures stop, expired leases
   notification = await database.notification.findFirstOrThrow();
   assert.equal(notification.status, 'FAILED'); assert.equal(notification.attempts, 2);
   assert.equal((await database.user.findUniqueOrThrow({ where: { id: customer.id } })).canMessage, false);
+});
+
+test('menu service refuses forged staff access, creates products and preserves existing variants', async () => {
+  await assert.rejects(menuService.get({ ...outsider, isAdmin: true }), { code: 'FORBIDDEN' });
+  const before = await menuService.get(staff);
+  const product = productDraft(undefined, 'desserts'); product.name = 'Тестовый десерт'; product.variants[0]!.label = '1 шт.';
+  const after = await menuService.update(staff, { kind: 'product', revision: before.revision, product });
+  assert.equal(after.catalog.products.length, before.catalog.products.length + 1);
+  const created = after.catalog.products.find((entry) => entry.name === product.name)!;
+  assert.equal(created.variants.length, 1);
+  await assert.rejects(menuService.update(customer, { kind: 'product', revision: after.revision, product }), { code: 'FORBIDDEN' });
+  const foreign = productDraft(after.catalog.products.find((entry) => entry.id === 'cappuccino')!);
+  foreign.variants[0]!.id = created.variants[0]!.id;
+  await assert.rejects(menuService.update(staff, { kind: 'product', revision: after.revision, product: foreign }), { code: 'INVALID_MENU' });
+  assert.equal((await menuService.get(staff)).revision, after.revision);
+});
+
+test('concurrent menu edits produce one success and reject the stale editor', async () => {
+  const before = await menuService.get(staff);
+  const option = before.catalog.modifierGroups.find((group) => group.id === 'milk')!.options[0]!;
+  const outcomes = await Promise.allSettled([1000, 2000].map((priceKopecks) => menuService.update(staff,
+    { kind: 'option', revision: before.revision, option: { id: option.id, name: option.name, priceKopecks, available: true } })));
+  assert.equal(outcomes.filter((outcome) => outcome.status === 'fulfilled').length, 1);
+  assert.equal(outcomes.filter((outcome) => outcome.status === 'rejected').length, 1);
+});
+
+test('repeat is scoped to the owner and reports edited prices and disabled options without changing history', async () => {
+  const order = await service.create(customer, input());
+  await assert.rejects(service.repeat(outsider, order.id), { code: 'ORDER_NOT_FOUND' });
+  const before = await menuService.get(staff);
+  const product = productDraft(before.catalog.products.find((entry) => entry.id === 'cappuccino')!);
+  product.name = 'Новое имя'; product.variants[0]!.priceKopecks = 28000;
+  const after = await menuService.update(staff, { kind: 'product', revision: before.revision, product });
+  const repeat = await service.repeat(customer, order.id);
+  assert.equal(repeat.quote.hasPriceChanges, true); assert.equal(repeat.quote.lines[0]?.unitPriceKopecks, 28000);
+  await menuService.update(staff, { kind: 'option', revision: after.revision, option: { id: 'milk-regular', name: 'Обычное', priceKopecks: 0, available: false } });
+  assert.equal((await service.repeat(customer, order.id)).quote.valid, false);
+  const saved = await service.get(customer, order.id, false);
+  assert.equal(saved.items[0]?.name, 'Капучино'); assert.equal(saved.totalKopecks, 48000);
 });

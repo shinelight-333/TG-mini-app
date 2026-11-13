@@ -146,6 +146,29 @@
 .orderItems li > p { margin: 6px 0 0; font-size: 12px; }
 .orderCardTotal { display: flex; justify-content: space-between; gap: 12px; margin: 18px 0; font-size: 15px; }
 .orderContentsTitle { font-size: 15px; margin: 24px 0 10px; }
+.demoBanner { padding: 18px 20px; background: var(--hero); border: 1px solid var(--line); border-radius: 18px; margin: 20px 0; }
+.demoBanner strong { font-size: 14px; }
+.demoBanner p { color: var(--muted); font-size: 12px; line-height: 1.7; margin: 8px 0; }
+.appNav { flex-wrap: wrap; }
+.appNav button[aria-pressed="true"] { background: var(--green); color: #fffdf4; }
+.menuAdminTools { display: flex; align-items: end; gap: 14px; margin: 24px 0; }
+.menuAdminTools > label { flex: 1; }
+.menuAdminTools > button { width: auto; }
+.menuAdminTools label, .adminForm label { display: grid; gap: 7px; font-size: 13px; }
+.menuAdminTools input, .adminForm input:not([type="checkbox"]), .adminForm textarea, .adminForm select {
+  width: 100%; min-height: 44px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit;
+}
+.adminProductTitle { font-size: 19px; line-height: 1.4; margin: 0; overflow-wrap: anywhere; }
+.adminGroup { margin-top: 28px; }
+.adminGroup > h2 { font-size: 19px; }
+.adminForm { padding: 32px 24px 24px; }
+.adminForm h2 { margin: 12px 32px 24px 0; font-size: 25px; }
+.adminForm h3 { font-size: 16px; margin: 8px 0 0; }
+.adminForm fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 18px; }
+.adminForm small { color: var(--muted); font-size: 11px; }
+.adminForm .checkLabel { display: flex; gap: 10px; align-items: center; min-height: 44px; }
+.checkLabel input { width: 20px; height: 20px; accent-color: var(--green); flex-shrink: 0; }
+.variantEditor { display: grid; gap: 12px; border: 1px solid var(--line); border-radius: 15px; padding: 15px; }
 .orderStatus { display: inline-block; border-radius: 20px; padding: 6px 10px; background: var(--hero); color: var(--ink); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .orderStatus[data-status="READY"] { background: var(--green); color: #fffdf8; }
 .orderStatus[data-status="CANCELLED"] { color: var(--error); background: var(--warm); }
@@ -161,6 +184,7 @@
 .timeline p { color: var(--muted); margin: 6px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
 
 @media (max-width: 700px) {
+  .menuAdminTools { flex-direction: column; align-items: stretch; }
   .orderGrid { grid-template-columns: minmax(0, 1fr); }
   .orderCard { padding: 18px; }
   .appNav button { font-size: 12px; padding: 10px 14px; }
