@@ -5,6 +5,7 @@ import { defineConfig, loadEnv } from 'vite';
 const rootDirectory = fileURLToPath(new URL('../../', import.meta.url));
 
 export default defineConfig(({ mode }) => {
+  base: './',
   const env = loadEnv(mode, rootDirectory, '');
 
   return {
